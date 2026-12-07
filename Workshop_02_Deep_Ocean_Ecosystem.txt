@@ -1,0 +1,163 @@
+// Load ETOPO1 and select bedrock elevation in metres.
+var elevation = ee.Image('NOAA/NGDC/ETOPO1')
+  .select('bedrock');
+
+// Set the starting map view.
+Map.setOptions('SATELLITE');
+Map.setCenter(150, -15, 4);
+
+// Show ocean elevation only.
+Map.addLayer(
+  elevation.updateMask(elevation.lt(0)),
+  {
+    min: -8000,
+    max: 0,
+    palette: ['081d58', '225ea8', '41b6c4', 'c7e9b4']
+  },
+  'Ocean depth',
+  false
+);
+
+print('Elevation data:', elevation);
+
+// Hadal: deeper than 6000 m.
+var hadal = elevation.lt(-6000).selfMask();
+
+// Abyssal: 3000–6000 m deep.
+// Include the 6000 m boundary here.
+var abyssal = elevation.gte(-6000)
+  .and(elevation.lt(-3000))
+  .selfMask();
+
+// Continental and island slopes: 250–3000 m deep.
+var continentalSlopes = elevation.gte(-3000)
+  .and(elevation.lte(-250))
+  .selfMask();
+
+// Display each ecosystem using a distinct colour.
+Map.addLayer(
+  continentalSlopes,
+  {palette: ['41B6C4']},
+  'Continental and island slopes: 250–3000 m'
+);
+
+Map.addLayer(
+  abyssal,
+  {palette: ['225EA8']},
+  'Abyssal plains: 3000–6000 m'
+);
+
+Map.addLayer(
+  hadal,
+  {palette: ['7A0177']},
+  'Hadal trenches and troughs: deeper than 6000 m'
+);
+
+// Calculate seabed slope in degrees.
+var seabedSlope = ee.Terrain.slope(elevation);
+
+// Apply the assignment's submarine-canyon criteria.
+var canyonCandidates = elevation.lt(-200)
+  .and(seabedSlope.gt(6))
+  .selfMask();
+
+Map.addLayer(
+  canyonCandidates,
+  {palette: ['FEC44F']},
+  'Potential submarine canyons: depth >200 m, slope >6 degrees'
+);
+
+// Load protected-area polygons.
+var protectedAreas = ee.FeatureCollection(
+  'WCMC/WDPA/current/polygons'
+);
+
+// Draw boundaries without covering the ecosystem colours.
+// Start with this layer switched off.
+var protectedAreaOutlines = ee.Image()
+  .byte()
+  .paint({
+    featureCollection: protectedAreas,
+    color: 1,
+    width: 1
+  })
+  .selfMask();
+
+Map.addLayer(
+  protectedAreaOutlines,
+  {palette: ['FFFFFF']},
+  'Protected-area boundaries: WDPA',
+  false
+);
+
+// Map title and description.
+var titlePanel = ui.Panel({
+  style: {
+    position: 'top-left',
+    padding: '10px',
+    width: '300px'
+  }
+});
+
+titlePanel.add(ui.Label({
+  value: 'Mapping deep-ocean ecosystems',
+  style: {
+    fontSize: '19px',
+    fontWeight: 'bold'
+  }
+}));
+
+titlePanel.add(ui.Label(
+  'A global classification based on ETOPO1 depth and seabed slope.'
+));
+
+Map.add(titlePanel);
+
+// Legend.
+var legend = ui.Panel({
+  style: {
+    position: 'bottom-left',
+    padding: '10px',
+    width: '300px'
+  }
+});
+
+legend.add(ui.Label({
+  value: 'Map legend',
+  style: {fontWeight: 'bold', fontSize: '16px'}
+}));
+
+function addLegendRow(colour, label) {
+  var colourBox = ui.Label({
+    value: '',
+    style: {
+      backgroundColor: colour,
+      padding: '8px',
+      margin: '0 8px 4px 0',
+      border: '1px solid #777777'
+    }
+  });
+
+  var description = ui.Label({
+    value: label,
+    style: {margin: '0 0 4px 0'}
+  });
+
+  legend.add(ui.Panel({
+    widgets: [colourBox, description],
+    layout: ui.Panel.Layout.Flow('horizontal')
+  }));
+}
+
+addLegendRow('#41B6C4', 'Continental and island slopes');
+addLegendRow('#225EA8', 'Abyssal plains');
+addLegendRow('#7A0177', 'Hadal trenches and troughs');
+addLegendRow('#FEC44F', 'Potential submarine canyons');
+addLegendRow('#FFFFFF', 'Protected-area boundaries');
+
+legend.add(ui.Label({
+  value: 'Sources: NOAA ETOPO1; UNEP-WCMC and IUCN, WDPA.',
+  style: {fontSize: '11px', color: '#555555'}
+}));
+
+Map.add(legend);
